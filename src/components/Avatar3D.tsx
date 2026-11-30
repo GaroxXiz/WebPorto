@@ -16,9 +16,10 @@ const MODEL_PATH = getAssetPath("model/RizwanWavingComp.glb");
 
 interface ModelProps {
   isMobile: boolean;
+  onLoaded?: () => void;
 }
 
-function Model({ isMobile }: ModelProps) {
+function Model({ isMobile, onLoaded }: ModelProps) {
   const group = useRef<THREE.Group>(null);
   const { scene, animations } = useGLTF(MODEL_PATH);
   const { actions } = useAnimations(animations, group);
@@ -32,6 +33,14 @@ function Model({ isMobile }: ModelProps) {
       }
     }
   }, [actions]);
+
+  const hasNotifiedRef = useRef(false);
+  useEffect(() => {
+    if (scene && !hasNotifiedRef.current) {
+      hasNotifiedRef.current = true;
+      onLoaded?.();
+    }
+  }, [scene, onLoaded]);
 
   // Model position & scale tuned with generous left margin for waving hand
   const modelPosition: [number, number, number] = isMobile
@@ -52,7 +61,11 @@ function Model({ isMobile }: ModelProps) {
 // Preload GLTF model for faster rendering
 useGLTF.preload(MODEL_PATH);
 
-const Avatar3D = () => {
+interface Avatar3DProps {
+  onLoaded?: () => void;
+}
+
+const Avatar3D = ({ onLoaded }: Avatar3DProps) => {
   const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
@@ -83,7 +96,7 @@ const Avatar3D = () => {
 
         <Suspense fallback={null}>
           <Float speed={1.2} rotationIntensity={0} floatIntensity={0.1}>
-            <Model isMobile={isMobile} />
+            <Model isMobile={isMobile} onLoaded={onLoaded} />
           </Float>
         </Suspense>
       </Canvas>

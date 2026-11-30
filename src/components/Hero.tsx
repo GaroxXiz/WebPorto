@@ -29,7 +29,12 @@ const shuffleArray = <T,>(array: T[]): T[] => {
   return shuffled;
 };
 
-const Hero = () => {
+interface HeroProps {
+  onModelLoaded?: () => void;
+  isReady?: boolean;
+}
+
+const Hero = ({ onModelLoaded, isReady = true }: HeroProps) => {
   const { t } = useLanguage();
   const { colors } = useTheme();
   const [greetings, setGreetings] = useState<LanguageGreeting[]>([]);
@@ -44,7 +49,7 @@ const Hero = () => {
   const [hasAnimated, setHasAnimated] = useState(false);
 
   useEffect(() => {
-    if (isInView && !hasAnimated) {
+    if (isReady && isInView && !hasAnimated) {
       setHasFadedIn(false);
       setHasAnimated(true);
     }
@@ -56,7 +61,7 @@ const Hero = () => {
       setIndex(0);
       setIsDeleting(false);
     }
-  }, [isInView]);
+  }, [isInView, isReady, hasAnimated]);
 
   useEffect(() => {
     const hour = new Date().getHours();
@@ -82,7 +87,7 @@ const Hero = () => {
   }, []);
 
   useEffect(() => {
-    if (!isInView || greetings.length === 0) return;
+    if (!isReady || !isInView || greetings.length === 0) return;
 
     const currentGreeting = greetings[index].greeting + "!";
     const typingSpeed = isDeleting ? 60 : 120;
@@ -110,7 +115,7 @@ const Hero = () => {
     }, typingSpeed);
 
     return () => clearTimeout(timeout);
-  }, [charIndex, isDeleting, greetings, index, hasFadedIn, isInView]);
+  }, [charIndex, isDeleting, greetings, index, hasFadedIn, isInView, isReady]);
 
   return (
     <section
@@ -191,7 +196,7 @@ const Hero = () => {
           WebkitMaskImage: "linear-gradient(to bottom, rgba(0,0,0,1) 60%, rgba(0,0,0,0) 98%)",
         }}
       >
-        <Avatar3D />
+        <Avatar3D onLoaded={onModelLoaded} />
       </div>
     </section>
   );

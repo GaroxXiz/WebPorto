@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
-import { motion } from "framer-motion";
+import { useEffect, useMemo, useState, useRef, cloneElement, type ReactElement } from "react";
+import { createPortal } from "react-dom";
+import { motion, AnimatePresence } from "framer-motion";
 import { GitHubCalendar } from "react-github-calendar";
 import { ActivityCalendar, type Activity } from "react-activity-calendar";
 import { useLanguage } from "../context/LanguageContext";
@@ -69,10 +70,138 @@ const useUnifiedContributions = () => {
   return { days, status };
 };
 
+// ----- Custom Hover Tooltip State & Helpers -----
+interface HoverInfo {
+  activity: Activity;
+  rect: {
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  };
+}
+
+const getLevelColor = (level: number): string => {
+  const colors = ["#161b22", "#003847", "#00708f", "#00a3cc", "#00d4ff"];
+  return colors[level] ?? colors[0];
+};
+
+const formatDate = (dateStr: string, lang = "en") => {
+  const d = new Date(dateStr + "T00:00:00");
+  return d.toLocaleDateString(lang === "id" ? "id-ID" : "en-US", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+};
+
+const FloatingTooltip = ({
+  hover,
+  language,
+}: {
+  hover: HoverInfo;
+  language: string;
+}) => {
+  const tooltipRef = useRef<HTMLDivElement>(null);
+  const [tooltipWidth, setTooltipWidth] = useState(240);
+
+  useEffect(() => {
+    if (tooltipRef.current) {
+      setTooltipWidth(tooltipRef.current.offsetWidth);
+    }
+  }, [hover.activity.date]);
+
+  const centerX = hover.rect.left + hover.rect.width / 2;
+  const tooltipY = hover.rect.top - 8;
+
+  const halfWidth = tooltipWidth / 2;
+  const margin = 12;
+  const minX = halfWidth + margin;
+  const maxX = window.innerWidth - halfWidth - margin;
+  const clampedX = Math.max(minX, Math.min(maxX, centerX));
+  const caretOffset = Math.max(
+    -halfWidth + 14,
+    Math.min(halfWidth - 14, centerX - clampedX)
+  );
+
+  return (
+    <motion.div
+      ref={tooltipRef}
+      initial={{ opacity: 0, y: 4, scale: 0.96 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: 2, scale: 0.96 }}
+      transition={{ duration: 0.12, ease: "easeOut" }}
+      style={{
+        position: "fixed",
+        left: clampedX,
+        top: tooltipY,
+        transform: "translate(-50%, -100%)",
+        pointerEvents: "none",
+        zIndex: 9990,
+      }}
+      className="whitespace-nowrap"
+    >
+      <div className="relative flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0a0e17]/95 border border-[#00d4ff]/40 shadow-[0_4px_24px_rgba(0,0,0,0.7),0_0_12px_rgba(0,212,255,0.25)] backdrop-blur-md text-xs font-mono">
+        {/* Glow indicator dot */}
+        <span
+          className="w-2.5 h-2.5 rounded-full flex-shrink-0 shadow-[0_0_8px_currentColor]"
+          style={{
+            backgroundColor: getLevelColor(hover.activity.level),
+            color: getLevelColor(hover.activity.level),
+          }}
+        />
+
+        {/* Count */}
+        <span className="text-white font-semibold">
+          {language === "id"
+            ? hover.activity.count === 0
+              ? "Tidak ada kontribusi"
+              : `${hover.activity.count} kontribusi`
+            : hover.activity.count === 0
+            ? "No contributions"
+            : `${hover.activity.count} ${
+                hover.activity.count === 1 ? "contribution" : "contributions"
+              }`}
+        </span>
+
+        {/* Divider */}
+        <span className="text-white/30">•</span>
+
+        {/* Date */}
+        <span className="text-white/70">
+          {formatDate(hover.activity.date, language)}
+        </span>
+
+        {/* Downward Caret Arrow */}
+        <div
+          className="absolute -bottom-[5px] w-2.5 h-2.5 rotate-45 bg-[#0a0e17] border-r border-b border-[#00d4ff]/40"
+          style={{
+            left: `calc(50% + ${caretOffset}px)`,
+            transform: "translateX(-50%) rotate(45deg)",
+          }}
+        />
+      </div>
+    </motion.div>
+  );
+};
+
+// ----- Main component -----
 const GithubContributions = () => {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [selectedYear, setSelectedYear] = useState<YearOption>("last");
   const { days, status } = useUnifiedContributions();
+
+  // Hover card state
+  const [hover, setHover] = useState<HoverInfo | null>(null);
+  const calendarWrapperRef = useRef<HTMLDivElement>(null);
+
+  // Dismiss tooltip on window scroll
+  useEffect(() => {
+    const handleScroll = () => setHover(null);
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
 
   const currentYear = new Date().getFullYear();
   const yearOptions: { value: YearOption; label: string }[] = [
@@ -183,8 +312,13 @@ const GithubContributions = () => {
             </div>
 
             {/* Scrollable Calendar Wrapper */}
-            <div className="w-full overflow-x-auto py-2">
-              <div className="min-w-[650px] flex justify-center">
+            {/* Relative container so the hover card can be positioned inside it */}
+            <div className="w-full overflow-x-auto py-2" onScroll={() => setHover(null)}>
+              <div
+                ref={calendarWrapperRef}
+                className="relative min-w-[650px] flex justify-center"
+                onMouseLeave={() => setHover(null)}
+              >
                 {status === "unavailable" ? (
                   // Unified data not published yet / failed to load: keep the original GitHub-only graph
                   <GitHubCalendar
@@ -211,18 +345,54 @@ const GithubContributions = () => {
                           ? t("githubTotalLast")
                           : t("githubTotalYear"),
                     }}
-                    tooltips={{
-                      activity: {
-                        text: (activity) =>
-                          t("githubTooltip")
-                            .replace("{{count}}", String(activity.count))
-                            .replace("{{date}}", activity.date),
-                      },
+                    renderBlock={(block, activity) => {
+                      const isHovered = hover?.activity.date === activity.date;
+
+                      const handleEnter = (e: React.MouseEvent<SVGRectElement>) => {
+                        const rect = (e.target as SVGRectElement).getBoundingClientRect();
+                        setHover({
+                          activity,
+                          rect: {
+                            left: rect.left,
+                            top: rect.top,
+                            width: rect.width,
+                            height: rect.height,
+                          },
+                        });
+                      };
+
+                      return cloneElement(block as ReactElement<React.SVGAttributes<SVGRectElement>>, {
+                        onMouseEnter: handleEnter,
+                        onMouseLeave: () => {
+                          setHover((curr) =>
+                            curr?.activity.date === activity.date ? null : curr
+                          );
+                        },
+                        style: {
+                          cursor: "pointer",
+                          transition: "all 0.15s ease",
+                          stroke: isHovered ? "#00d4ff" : "transparent",
+                          strokeWidth: isHovered ? 2 : 0,
+                          filter: isHovered ? "drop-shadow(0 0 6px #00d4ff)" : undefined,
+                        },
+                      });
                     }}
                   />
                 )}
+
+                {/* Portal Tooltip — completely immune to container overflow/clipping */}
+                {typeof document !== "undefined" &&
+                  createPortal(
+                    <AnimatePresence>
+                      {hover && (
+                        <FloatingTooltip hover={hover} language={language} />
+                      )}
+                    </AnimatePresence>,
+                    document.body
+                  )}
               </div>
             </div>
+
 
           </div>
 
